@@ -262,3 +262,18 @@ def test_methode_s_affiche_avec_credits_et_decisions(donnees_presentes):
 
 def test_tous_les_ecrans_sont_dans_le_menu():
     assert [f for f, _ in commun.ecrans_disponibles()] == [f for f, _ in commun.ECRANS]
+
+
+def test_langue_francaise_et_couleur_des_legendes(donnees_presentes):
+    """D-018 : la page passe en « fr » et les légendes en #595959 (7,0:1).
+
+    Le script s'exécute dans le navigateur : ici on vérifie qu'il est bien envoyé, et que app.py
+    l'insère avant le menu, donc sur chaque écran. Le résultat réel a été vérifié dans Chrome.
+    """
+    at = lancer()
+    blocs = [h.proto for h in at.get("html")]
+    assert any(b.unsafe_allow_javascript and 'document.documentElement.lang = "fr"' in b.body for b in blocs)
+    assert any('[data-testid="stCaptionContainer"]' in b.body and "#595959" in b.body for b in blocs)
+    source_app = (APP / "app.py").read_text(encoding="utf-8")
+    assert source_app.index("commun.appliquer_accessibilite()") < source_app.index("st.navigation(")
+    assert commun.COULEUR_LEGENDES == "#595959"

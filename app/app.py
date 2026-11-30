@@ -16,6 +16,8 @@ st.set_page_config(
     layout="wide",
 )
 
+commun.appliquer_accessibilite()  # langue « fr » et couleur des légendes (D-018)
+
 df, erreur = commun.charger_donnees()
 if df is not None:
     commun.barre_filtres(df)

@@ -58,6 +58,26 @@ def ecran_disponible(fichier: str) -> bool:
     return (DOSSIER_APP / fichier).exists()
 
 
+# Accessibilité (D-018) : injecté sur chaque écran par app.py.
+# 1. Langue : Streamlit envoie <html lang="en"> sans option pour le changer ; le script la passe en « fr »
+#    une fois la page chargée (WCAG 3.1.1).
+# 2. Légendes (st.caption, dont les lignes de source) : gris imposé #595959, contraste 7,0:1 sur blanc,
+#    au lieu du gris pâle choisi par Streamlit (WCAG 1.4.3).
+LANGUE_PAGE = "fr"
+COULEUR_LEGENDES = GRIS
+HTML_ACCESSIBILITE = f"""
+<style>
+  [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {{ color: {COULEUR_LEGENDES} !important; }}
+</style>
+<script>document.documentElement.lang = "{LANGUE_PAGE}";</script>
+"""
+
+
+def appliquer_accessibilite() -> None:
+    """Langue française et couleur des légendes, sur chaque écran (voir HTML_ACCESSIBILITE)."""
+    st.html(HTML_ACCESSIBILITE, unsafe_allow_javascript=True)
+
+
 MESSAGE_FICHIER_ABSENT = (
     "Les données préparées sont introuvables (`data/processed/observatoire.csv`).\n\n"
     "Lancez d'abord le pipeline dans un terminal, depuis le dossier du projet :\n\n"
