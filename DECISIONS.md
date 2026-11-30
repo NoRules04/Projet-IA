@@ -19,6 +19,46 @@ Une entrée par décision, la plus récente en haut. On ne supprime pas une entr
 
 ---
 
+## D-017 — Contenu de l'écran Méthode et limites
+
+- Date : 2026-11-30
+- Auteur(s) : Mohamed Rayen Aissa
+- Contexte : l'exigence du sujet de distinguer résultat, corrélation, hypothèse et causalité, et de montrer sources, licences, dates et décisions.
+- Options envisagées : (A) un texte statique ; (B) un écran qui recalcule ses exemples et lit DECISIONS.md et sources.yaml
+- Décision : (B) ; codes D-0xx affichés uniquement sur cet écran ; crédits du binôme en bas de page
+- Justification / preuve : un texte statique deviendrait faux à la prochaine mise à jour des données ; tests `tests/test_app.py` et `tests/test_vues.py` (`lire_decisions`, `table_sources`).
+- Statut : validée
+
+## D-016 — Présentation des données manquantes
+
+- Date : 2026-11-30
+- Auteur(s) : Mohamed Rayen Aissa
+- Contexte : critère de succès n° 3 : les collèges aux données manquantes sont signalés et comptés, pas masqués.
+- Options envisagées : (A) les exclure en silence ; (B) un écran dédié, avec un motif par ligne, les biais et la liste téléchargeable
+- Décision : (B) ; trois motifs déduits des données (absent d'IVAC ; moins de 40 candidats ; 40 candidats ou plus), qualifiés de « probables » quand le guide ne permet pas de vérifier collège par collège ; collèges à IPS bas présentés en premier ; ni proposés ni écartés
+- Justification / preuve : guide IVAC 2025 (seuils de 20 élèves, 40 candidats, 75 % d'informations retrouvées) ; 31 collèges non classables, dont 13 absents d'IVAC et 7 à IPS bas ; privé 21 % sans VA contre 3 % (session 2025) ; fonctions `motif_manque` et `manquants` testées.
+- Statut : validée
+
+## D-015 — Méthode des comparaisons
+
+- Date : 2026-11-30
+- Auteur(s) : Mohamed Rayen Aissa
+- Contexte : comparer départements, secteurs et sessions sans sur-interpréter de petits groupes.
+- Options envisagées : (A) moyennes seules ; (B) médianes + distribution (boîtes à moustaches) + seuil minimal d'effectif
+- Décision : (B) ; médianes et parts non affichées sous 10 collèges ; indicateur « proposés parmi les IPS bas » ajouté ; aucune phrase causale ; le « lien fort (r = 0,53) » entre sessions est toujours accompagné du nombre de collèges qui changent de signe (116 sur 410)
+- Justification / preuve : la VA est en points entiers avec des valeurs extrêmes (-24 à +23) : la médiane est moins sensible que la moyenne ; seulement 3 collèges privés à IPS bas ; fonctions `comparer_groupes` et `stabilite_sessions` testées (`tests/test_vues.py`).
+- Statut : validée
+
+## D-014 — Format de la liste prioritaire et du fichier téléchargé
+
+- Date : 2026-11-30
+- Auteur(s) : Mohamed Rayen Aissa
+- Contexte : le rectorat doit pouvoir retenir 10 ou 20 collèges et réutiliser la liste dans un tableur.
+- Options envisagées : ordre : (A) renuméroter dans la sélection filtrée ; (B) garder l'ordre de l'académie ; CSV : (1) format international (virgule, point décimal) ; (2) format tableur français (point-virgule, virgule décimale, UTF-8 avec BOM)
+- Décision : (B) et (2) ; le CSV contient ce qui est affiché et une colonne « Source » sur chaque ligne
+- Justification / preuve : public à l'aise avec un tableur (note de cadrage) ; l'ordre de l'académie ne change pas avec les filtres (cohérent avec D-009) ; fichier vérifié : 13 lignes pour « 10 premiers » (égalité D-010), en-tête et nombres au format français ; tests `tests/test_vues.py` ; fichier ouvert dans Excel le 2026-11-30 : accents et nombres corrects.
+- Statut : validée
+
 ## D-013 — Écrire le sens des corrélations en mots
 
 - Date : 2026-11-14
@@ -137,7 +177,7 @@ Une entrée par décision, la plus récente en haut. On ne supprime pas une entr
 - Options envisagées : Créteil, Lille, Aix-Marseille, La Réunion
 - Décision : académie de Créteil
 - Justification / preuve : trois départements contrastés (Seine-Saint-Denis, Val-de-Marne, Seine-et-Marne), zones urbaines et rurales, ce qui permet la comparaison exigée par le sujet. Nombre de collèges à mesurer au premier chargement.
-- Statut : hypothèse (à confirmer en S2)
+- Statut : validée (faisabilité confirmée le 2026-11-13 : deux sources jointes par UAI, 441 collèges, voir docs/data_card.md)
 
 ## D-001 — Choix de la problématique
 
@@ -147,4 +187,4 @@ Une entrée par décision, la plus récente en haut. On ne supprime pas une entr
 - Options envisagées : (A) Éducation : collèges défavorisés dont les résultats au brevet sont inférieurs à ceux attendus ; (B) Santé : communes où les plus de 75 ans ont le moins accès à un médecin généraliste ; (C) Mobilité : communes à équiper en priorité en bornes de recharge.
 - Décision : option A, avec la question écrite dans `docs/note_cadrage.md`.
 - Justification / preuve : passe les cinq critères (décideur, décision, vérifiabilité, faisabilité, prudence) ; sondage data.gouv.fr du 2026-11-13 : « Indices de position sociale des collèges (à partir de 2023) » et « Indicateurs de valeur ajoutée des collèges », DEPP, une ligne par collège. B écartée car trop proche de l'exemple du cours ; C écartée car sources non vérifiées et jointure par commune plus risquée.
-- Statut : hypothèse (faisabilité à confirmer en S2)
+- Statut : validée (faisabilité confirmée le 2026-11-13 : deux sources jointes par UAI, 441 collèges, voir docs/data_card.md)
