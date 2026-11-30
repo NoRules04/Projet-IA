@@ -21,6 +21,41 @@ def donnees_presentes():
         pytest.skip("Lancer d'abord `python -m observatoire.pipeline --sample`.")
 
 
+@pytest.fixture
+def academie_fictive(monkeypatch, tmp_path):
+    """36 collèges fictifs (3 départements × 12), 2 sessions ; 12 remplissent la règle de priorité.
+
+    IPS 80 à 124 par pas de 4 dans chaque département → médiane 102 ; les 4 premiers de chaque
+    département (IPS 80 à 92) ont une VA de -3 aux deux sessions (même VA moyenne : égalité).
+    Les autres alternent de signe entre 2024 et 2025 ; le dernier n'a pas de VA.
+    """
+    import pandas as pd
+
+    lignes = []
+    noms = {"77": "SEINE-ET-MARNE", "93": "SEINE-SAINT-DENIS", "94": "VAL-DE-MARNE"}
+    for dept, nom_dept in noms.items():
+        for i in range(12):
+            for annee in (2024, 2025):
+                if i < 4:
+                    va = -3.0
+                elif i == 11:
+                    va = None
+                else:
+                    va = (2.0 if i % 2 else -1.0) if annee == 2024 else (-1.0 if i % 2 else 2.0)
+                lignes.append({
+                    "uai": f"{dept}{i:05d}X", "annee": annee, "nom_etablissement": f"COLLEGE FICTIF {dept}-{i}",
+                    "commune": "COMMUNE FICTIVE", "code_commune": f"{dept}001", "code_departement": dept,
+                    "departement": nom_dept, "secteur": "public" if i % 3 else "privé",
+                    "ips": 80.0 + 4 * i, "ecart_type_ips": 25.0, "nb_candidats_g": 60 if va is not None else 30,
+                    "taux_reussite_g": 85.0, "va_taux_reussite_g": va,
+                    "presence": "les_deux",
+                })
+    chemin = tmp_path / "observatoire.csv"
+    pd.DataFrame(lignes).to_csv(chemin, index=False)
+    monkeypatch.setattr(commun, "OUTPUT_CSV", chemin)
+    return chemin
+
+
 def test_accueil_s_affiche_sans_erreur(donnees_presentes):
     at = lancer()
     assert not at.exception
@@ -117,9 +152,11 @@ def test_groupes_aucun_secteur_message_clair(donnees_presentes):
     assert any("Aucun secteur" in w.value for w in at.warning)
 
 
-def test_liste_prioritaire_choix_du_nombre_et_telechargement(donnees_presentes):
+def test_liste_prioritaire_choix_du_nombre_et_telechargement(academie_fictive):
     at = ouvrir("pages/liste_prioritaire.py")
     assert not at.exception
+    assert [m.value for m in at.metric] == ["12", "12"]  # sélection et académie
+    assert any("Égalité autour de la 10e place" in i.value and "12 collèges" in i.value for i in at.info)
     assert at.title[0].value.startswith("Liste prioritaire")
     assert _sources(at) == 2
     for choix in ["10 premiers", "20 premiers", "Tous"]:
@@ -178,11 +215,10 @@ def test_comparaisons_un_seul_departement_message(donnees_presentes):
     assert any("au moins deux départements" in i.value for i in at.info)
 
 
-def test_comparaisons_lien_entre_sessions_loin_d_un_lien_parfait(donnees_presentes):
+def test_comparaisons_lien_entre_sessions_loin_d_un_lien_parfait(academie_fictive):
     at = ouvrir("pages/comparaisons.py")
+    assert not at.exception
     texte = " ".join(m.value for m in at.markdown)
-    if "Trop peu de collèges (moins de 10)" in texte:
-        pytest.skip("Échantillon trop petit pour mesurer le lien entre sessions.")
     assert "loin d'un lien parfait" in texte and "changent de signe" in texte
     assert "raison de la règle retenue" in texte
 

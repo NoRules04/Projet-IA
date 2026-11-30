@@ -139,6 +139,11 @@ else:
         )
         if s["r"] is None:
             st.markdown("Trop peu de collèges (moins de 10) pour mesurer le lien entre les deux sessions.")
+        elif s["change_de_signe"] == 0:
+            st.markdown(
+                f"Le lien entre les deux sessions est qualifié de **{qualifier_correlation(s['r']).lower()}**, et "
+                "aucun collège de la sélection ne change de signe."
+            )
         else:
             lien = qualifier_correlation(s["r"])
             st.markdown(
