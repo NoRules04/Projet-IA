@@ -245,3 +245,201 @@ def table_liste(liste: pd.DataFrame, sessions: list[int], source: str | None = N
 def csv_liste(table: pd.DataFrame) -> bytes:
     """CSV pour un tableur français : séparateur « ; », virgule décimale, UTF-8 avec BOM (accents dans Excel)."""
     return table.to_csv(sep=";", decimal=",", index=False).encode("utf-8-sig")
+
+
+# --- Écran 5 : comparaisons ---------------------------------------------------------------
+
+MIN_EFFECTIF = 10  # en dessous, une médiane ou une part n'est pas affichée (trop instable)
+
+
+def _part(n: int, base: int) -> float:
+    return n / base if base >= MIN_EFFECTIF else float("nan")
+
+
+def comparer_groupes(df: pd.DataFrame, filtres: Filtres, par: str) -> pd.DataFrame:
+    """Chiffres clés par groupe : `par` = "code_departement", "secteur" ou "annee".
+
+    Départements et secteurs : session choisie. Sessions : les deux sessions.
+    Médiane de l'IPS et règle C : toute l'académie, avant les filtres.
+    Une médiane ou une part calculée sur moins de MIN_EFFECTIF collèges vaut NaN.
+    """
+    from observatoire.priority import ips_bas, marquer_prioritaires
+
+    complet = df.assign(ips_bas=ips_bas(df), propose=marquer_prioritaires(df, "C"))
+    selection = appliquer_filtres(complet, filtres, toutes_sessions=(par == "annee"))
+    lignes = []
+    for groupe, g in selection.groupby(par, sort=True):
+        avec_va = g["va_taux_reussite_g"].notna()
+        n, n_va, n_bas = len(g), int(avec_va.sum()), int(g["ips_bas"].sum())
+        n_proposes = int(g["propose"].sum())
+        lignes.append({
+            par: groupe,
+            "n": n,
+            "ips_median": g["ips"].median() if n >= MIN_EFFECTIF else float("nan"),
+            "part_ips_bas": _part(n_bas, n),
+            "taux_median": g["taux_reussite_g"].median() if n_va >= MIN_EFFECTIF else float("nan"),
+            "va_mediane": g["va_taux_reussite_g"].median() if n_va >= MIN_EFFECTIF else float("nan"),
+            "n_proposes": n_proposes,
+            "part_proposes": _part(n_proposes, n),
+            "n_ips_bas": n_bas,
+            "part_proposes_parmi_ips_bas": _part(n_proposes, n_bas),
+            "n_sans_va": n - n_va,
+            "part_sans_va": _part(n - n_va, n),
+        })
+    return pd.DataFrame(lignes).set_index(par) if lignes else pd.DataFrame()
+
+
+def stabilite_sessions(df: pd.DataFrame, filtres: Filtres) -> dict:
+    """Signe de la VA en 2024 et en 2025, pour les collèges qui ont une VA aux deux sessions."""
+    selection = appliquer_filtres(df, filtres, toutes_sessions=True)
+    sessions = sorted(int(a) for a in df["annee"].dropna().unique())
+    large = selection.pivot(index="uai", columns="annee", values="va_taux_reussite_g").dropna()
+    if len(sessions) != 2 or large.empty:
+        return {"n": 0}
+    a, b = sessions
+    neg_a, neg_b = large[a] < 0, large[b] < 0
+    return {
+        "sessions": sessions,
+        "n": len(large),
+        "negative_les_deux": int((neg_a & neg_b).sum()),
+        "positive_les_deux": int((~neg_a & ~neg_b).sum()),
+        "negative_puis_positive": int((neg_a & ~neg_b).sum()),
+        "positive_puis_negative": int((~neg_a & neg_b).sum()),
+        "change_de_signe": int((neg_a != neg_b).sum()),
+        "r": large[a].corr(large[b]) if len(large) >= MIN_EFFECTIF else None,
+    }
+
+
+def pourcent(x: float) -> str:
+    """0,522 → « 52 % » ; manquant (effectif trop petit) → « — »."""
+    return "—" if x is None or pd.isna(x) else f"{round(100 * x)} %"
+
+
+def table_comparaison(t: pd.DataFrame, libelles: dict) -> pd.DataFrame:
+    """Tableau lisible (textes à la française) à partir de `comparer_groupes`."""
+    def points(v):
+        return "—" if pd.isna(v) else f"{fr(v, 1).replace(',0', '')} points" if v <= 0 else f"+{fr(v, 1).replace(',0', '')} points"
+
+    lignes = {}
+    for groupe, r in t.iterrows():
+        lignes[libelles.get(groupe, str(groupe))] = {
+            "Collèges": int(r["n"]),
+            "IPS médian": fr(r["ips_median"]),
+            "Part à IPS bas": pourcent(r["part_ips_bas"]),
+            "Taux de réussite médian": "—" if pd.isna(r["taux_median"]) else f"{fr(r['taux_median'])} %",
+            "Valeur ajoutée médiane": points(r["va_mediane"]),
+            "Collèges proposés": f"{int(r['n_proposes'])} ({pourcent(r['part_proposes'])})",
+            "Proposés parmi les IPS bas": pourcent(r["part_proposes_parmi_ips_bas"]),
+            "Sans valeur ajoutée": f"{int(r['n_sans_va'])} ({pourcent(r['part_sans_va'])})",
+        }
+    return pd.DataFrame(lignes).T
+
+
+# --- Écran 6 : données manquantes ---------------------------------------------------------
+
+MOTIF_ABSENT = "Absent du fichier IVAC"
+MOTIF_PETIT = "VA non calculée, moins de 40 candidats"
+MOTIF_AUTRE = "VA non calculée, 40 candidats ou plus"
+MOTIFS = [MOTIF_ABSENT, MOTIF_PETIT, MOTIF_AUTRE]
+
+
+def motif_manque(lignes: pd.DataFrame) -> pd.Series:
+    """Motif de l'absence de valeur ajoutée, pour des lignes collège × session SANS valeur ajoutée."""
+    motif = pd.Series(MOTIF_AUTRE, index=lignes.index, dtype="string")
+    motif[lignes["nb_candidats_g"] < 40] = MOTIF_PETIT
+    motif[lignes["presence"] == "ips_seul"] = MOTIF_ABSENT
+    return motif
+
+
+def manquants(df: pd.DataFrame, filtres: Filtres) -> dict:
+    """Lignes sans VA (deux sessions), par motif, et collèges non classables pour la règle retenue.
+
+    Filtres de département et de secteur appliqués ; le filtre de session ne l'est pas.
+    « IPS bas » : sous la médiane de l'académie (toute l'académie), à au moins une session.
+    """
+    from observatoire.priority import ips_bas
+
+    complet = df.assign(ips_bas=ips_bas(df))
+    selection = appliquer_filtres(complet, filtres, toutes_sessions=True)
+    sans_va = selection[selection["va_taux_reussite_g"].isna()].copy()
+    sans_va["motif"] = motif_manque(sans_va)
+    par_session = (
+        pd.crosstab(sans_va["annee"], sans_va["motif"]).reindex(columns=MOTIFS, fill_value=0)
+        if not sans_va.empty else pd.DataFrame(columns=MOTIFS)
+    )
+    colleges = (
+        sans_va.sort_values("annee")
+        .groupby("uai")
+        .agg(
+            nom_etablissement=("nom_etablissement", "first"),
+            commune=("commune", "first"),
+            code_departement=("code_departement", "first"),
+            departement=("departement", "first"),
+            secteur=("secteur", "first"),
+            sessions_sans_va=("annee", lambda s: ", ".join(str(int(a)) for a in sorted(s))),
+            motifs=("motif", lambda s: " ; ".join(m for m in MOTIFS if m in set(s))),
+            nb_candidats=("nb_candidats_g", "max"),
+        )
+        .reset_index()
+    ) if not sans_va.empty else pd.DataFrame()
+    if not colleges.empty:
+        ips_par_college = selection.groupby("uai").agg(ips_bas=("ips_bas", "any"), ips=("ips", "last"))
+        colleges = colleges.join(ips_par_college, on="uai").sort_values(["ips_bas", "ips"], ascending=[False, True])
+    return {
+        "lignes": len(sans_va),
+        "par_session": par_session,
+        "colleges": colleges.reset_index(drop=True) if not colleges.empty else colleges,
+        "n_colleges": len(colleges),
+        "n_absents": int(colleges["motifs"].str.contains(MOTIF_ABSENT).sum()) if not colleges.empty else 0,
+        "n_ips_bas": int(colleges["ips_bas"].sum()) if not colleges.empty else 0,
+    }
+
+
+# --- Écran 7 : méthode et limites ---------------------------------------------------------
+
+def lire_decisions(chemin) -> pd.DataFrame:
+    """Décisions de DECISIONS.md : code, titre, statut (le bloc « Modèle » est ignoré)."""
+    import re
+    from pathlib import Path
+
+    texte = Path(chemin).read_text(encoding="utf-8")
+    texte = re.sub(r"```.*?```", "", texte, flags=re.S)  # retire le modèle entre ```
+    lignes = []
+    for bloc in re.split(r"^## ", texte, flags=re.M)[1:]:
+        entete = bloc.splitlines()[0]
+        m = re.match(r"(D-\d{3})\s+[—-]\s+(.*)", entete)
+        if not m:
+            continue
+        statut = re.search(r"^- Statut\s*:\s*(.+)$", bloc, flags=re.M)
+        lignes.append({"Code": m.group(1), "Décision": m.group(2).strip(),
+                       "Statut": statut.group(1).strip() if statut else "—"})
+    return pd.DataFrame(lignes, columns=["Code", "Décision", "Statut"]).sort_values("Code").reset_index(drop=True)
+
+
+def table_sources(sources: list[dict], manifeste: dict | None = None) -> pd.DataFrame:
+    """Une ligne par source : nom, producteur, lien, licence, date d'accès, période, maille, empreinte."""
+    manifeste = manifeste or {}
+    lignes = []
+    for s in sources:
+        m = manifeste.get(s["id"], {})
+        lignes.append({
+            "Jeu de données": s["nom"],
+            "Producteur": s["producteur"],
+            "Page": s["page"],
+            "Licence": s["licence"],
+            "Date d'accès": str(s["date_acces"]),
+            "Période": s["periode"],
+            "Maille": s["maille"],
+            "Téléchargé le": m.get("telecharge_le", "—"),
+            "Empreinte SHA-256 (début)": (m.get("sha256") or "—")[:16],
+        })
+    return pd.DataFrame(lignes)
+
+
+def lire_manifeste(chemin) -> dict:
+    """Contenu de data/raw/manifest.json, ou {} s'il n'existe pas (mode échantillon)."""
+    import json
+    from pathlib import Path
+
+    chemin = Path(chemin)
+    return json.loads(chemin.read_text(encoding="utf-8")) if chemin.exists() else {}

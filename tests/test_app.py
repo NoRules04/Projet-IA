@@ -154,3 +154,75 @@ def test_accueil_bouton_actif_mene_a_la_liste(donnees_presentes):
     bouton.click().run()
     assert not at.exception
     assert at.title[0].value.startswith("Liste prioritaire")
+
+
+def test_comparaisons_s_affiche_trois_blocs_deux_sources(donnees_presentes):
+    at = ouvrir("pages/comparaisons.py")
+    assert not at.exception
+    assert at.title[0].value.startswith("Comparaisons")
+    assert len(at.header) == 3
+    assert _sources(at) == 2
+    texte = " ".join(m.value for m in at.markdown).lower()
+    for interdit in ["classement", "palmarès", "mauvais collège", "meilleur"]:
+        assert interdit not in texte
+
+
+def test_comparaisons_un_seul_departement_message(donnees_presentes):
+    from observatoire.vues import Filtres
+
+    at = AppTest.from_file(str(APP / "app.py"), default_timeout=60).run()
+    at.switch_page("pages/comparaisons.py")
+    at.session_state["filtres"] = Filtres(departements=["93"], secteurs=["public", "privé"], session=2025)
+    at.run()
+    assert not at.exception
+    assert any("au moins deux départements" in i.value for i in at.info)
+
+
+def test_comparaisons_lien_entre_sessions_loin_d_un_lien_parfait(donnees_presentes):
+    at = ouvrir("pages/comparaisons.py")
+    texte = " ".join(m.value for m in at.markdown)
+    if "Trop peu de collèges (moins de 10)" in texte:
+        pytest.skip("Échantillon trop petit pour mesurer le lien entre sessions.")
+    assert "loin d'un lien parfait" in texte and "changent de signe" in texte
+    assert "raison de la règle retenue" in texte
+
+
+def test_donnees_manquantes_s_affiche(donnees_presentes):
+    at = ouvrir("pages/donnees_manquantes.py")
+    assert not at.exception
+    assert at.title[0].value.startswith("Données manquantes")
+    assert _sources(at) == 2
+    texte = " ".join(m.value for m in at.markdown)
+    assert "ni proposés, ni écartés" in texte
+    assert "probable" in texte  # les explications non vérifiées sont présentées comme telles
+    for interdit in ["classement", "palmarès", "mauvais collège"]:
+        assert interdit not in texte.lower()
+
+
+def test_donnees_manquantes_aucun_departement(donnees_presentes):
+    from observatoire.vues import Filtres
+
+    at = AppTest.from_file(str(APP / "app.py"), default_timeout=60).run()
+    at.switch_page("pages/donnees_manquantes.py")
+    at.session_state["filtres"] = Filtres(departements=[], secteurs=["public"], session=2025)
+    at.run()
+    assert not at.exception
+    assert any("Aucun département" in w.value for w in at.warning)
+
+
+def test_methode_s_affiche_avec_credits_et_decisions(donnees_presentes):
+    at = ouvrir("pages/methode.py")
+    assert not at.exception
+    assert at.title[0].value.startswith("Méthode et limites")
+    assert _sources(at) == 2
+    texte = " ".join(m.value for m in at.markdown)
+    assert commun.CREDITS in texte  # ligne de crédits du binôme
+    assert "Mouhamad Aicha" in texte and "Mohamed Rayen Aissa" in texte
+    assert "corrélation" in texte.lower() and "Pas de cause" in texte
+    assert len(at.dataframe) == 3  # sources, résultat/corrélation/hypothèse/causalité, décisions
+    decisions = at.dataframe[2].value
+    assert "D-009" in decisions["Code"].tolist()  # les codes internes sont ici, et seulement ici
+
+
+def test_tous_les_ecrans_sont_dans_le_menu():
+    assert [f for f, _ in commun.ecrans_disponibles()] == [f for f, _ in commun.ECRANS]
